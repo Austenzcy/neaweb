@@ -1,13 +1,15 @@
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
-import { openDatabase, profiles, profileRecord, transaction, audit } from './db.mjs';
+import { openDatabase, profiles, profileRecord, publicProfile, optionalFields, transaction, audit } from './db.mjs';
 import { HttpError, fail, token, digest, equal, hashPassword, checkPassword, textField, usernameField } from './security.mjs';
 import { renderer } from './render.mjs';
 
 const sessionAge = 12 * 60 * 60 * 1000;
 const roles = ['admin', 'member', 'visitor'];
 const mimeTypes = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon' };
-const memberFields = { name: 60, course: 160, interests: 500, bio: 2000, education: 4000, research: 4000, achievements: 4000, website: 500, publicEmail: 254 };
+const memberFields = { name: 60, course: 160, interests: 500, bio: 50, achievements: 50, website: 500, publicEmail: 254 };
+const requiredFields = { name: '姓名', course: '年级与专业', interests: '研究兴趣' };
+const fieldLabels = { ...requiredFields, bio: '个人简介', achievements: '竞赛成果', website: '个人网站', publicEmail: '公开联系邮箱' };
 const blank = name => ({ name, title: '协会成员', kind: 'member', course: '', interests: '', bio: '', education: '', research: '', achievements: '', website: '', publicEmail: '', photo: '', resume: '', published: false, sortOrder: 999 });
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 const html = data => new Response(data, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -86,10 +88,17 @@ export function createApp(options = {}) {
   function updateProfile(profileId, body, user) {
     canEdit(user, profileId);
     const old = getProfile(profileId);
-    allowedKeys(body, [...Object.keys(memberFields), 'published', 'version', ...(user.role === 'admin' ? ['title', 'kind', 'sortOrder'] : [])]);
+    allowedKeys(body, [...Object.keys(memberFields), 'visibility', 'published', 'version', ...(user.role === 'admin' ? ['title', 'kind', 'sortOrder'] : [])]);
     if (body.version !== old.version) fail(409, '资料已被其他操作更新，请重新载入后再保存。');
     const next = { ...old };
-    for (const [key, max] of Object.entries(memberFields)) if (key in body) next[key] = textField(body[key], key, max, key === 'name');
+    for (const [key, max] of Object.entries(memberFields)) if (key in body) next[key] = textField(body[key], fieldLabels[key], max, key in requiredFields);
+    for (const [key, label] of Object.entries(requiredFields)) textField(next[key], label, memberFields[key], true);
+    if ('visibility' in body) {
+      if (!body.visibility || typeof body.visibility !== 'object' || Array.isArray(body.visibility)) fail(400, '展示选项格式不正确。');
+      allowedKeys(body.visibility, optionalFields);
+      for (const value of Object.values(body.visibility)) if (typeof value !== 'boolean') fail(400, '展示选项须为勾选状态。');
+      next.visibility = { ...old.visibility, ...body.visibility };
+    }
     if ('published' in body) { if (typeof body.published !== 'boolean') fail(400, '公开状态无效。'); next.published = body.published; }
     if (next.website) {
       let url; try { url = new URL(next.website); } catch { fail(400, '请输入完整的个人网站网址。'); }
@@ -148,6 +157,7 @@ export function createApp(options = {}) {
   }
   async function route(request, context = {}) {
     const url = new URL(request.url), path = url.pathname, method = request.method;
+    const pageRedirect = target => redirect(target + (['en','zh'].includes(url.searchParams.get('lang')) ? `?lang=${url.searchParams.get('lang')}` : ''));
     if (url.origin !== origin) fail(400, '请求域名无效。');
     if (Date.now() - lastClean > 600000) {
       const now = Date.now();
@@ -223,7 +233,7 @@ export function createApp(options = {}) {
       });
       return json({ ok: true }, 200, { 'Set-Cookie': cookie('', 0) });
     }
-    if (path === '/api/profiles' && method === 'GET') return json({ profiles: profiles(db).filter(p => p.published).map(({ version, ...p }) => p) });
+    if (path === '/api/profiles' && method === 'GET') return json({ profiles: profiles(db).filter(p => p.published).map(publicProfile) });
     if (path === '/api/my-profile' && method === 'GET') {
       requireUser(user);
       return json({ profile: user.role !== 'visitor' && user.profile_id ? getProfile(user.profile_id) : null });
@@ -285,23 +295,23 @@ export function createApp(options = {}) {
     }
     if (path.startsWith('/api/')) fail(404, '接口不存在。');
     if (!['GET','HEAD'].includes(method)) fail(405, '不支持此请求方式。');
-    const publicPeople = profiles(db).filter(p => p.published);
+    const publicPeople = profiles(db).filter(p => p.published).map(publicProfile);
     if (path === '/' || /^\/(index|people|research|seminars|contact)\.html$/.test(path)) return html(render.publicPage(path === '/' ? 'index' : path.slice(1,-5), publicPeople, user));
-    if (path === '/login.html') return user ? redirect('/account.html') : html(render.login(registration));
+    if (path === '/login.html') return user ? pageRedirect('/account.html') : html(render.login(registration));
     if (path === '/reset.html') return html(render.reset());
-    if (path === '/account.html') return user ? html(render.account(user)) : redirect('/login.html');
-    if (path === '/admin.html') { if (!user) return redirect('/login.html'); requireAdmin(user); return html(render.admin(user)); }
+    if (path === '/account.html') return user ? html(render.account(user)) : pageRedirect('/login.html');
+    if (path === '/admin.html') { if (!user) return pageRedirect('/login.html'); requireAdmin(user); return html(render.admin(user)); }
     if (path === '/profile.html') {
       const p = getProfile(id(url.searchParams.get('id')));
       if (!p.published && !(user?.role === 'admin' || (user?.role === 'member' && user.profile_id === p.id))) fail(404, '这份资料尚未公开。');
-      return html(render.profile(p, user));
+      return html(render.profile(publicProfile(p), user));
     }
     match = path.match(/^\/media\/([A-Za-z0-9_-]{43})$/);
     if (match) {
       const file = db.prepare('SELECT * FROM uploads WHERE id=?').get(match[1]);
       if (!file) fail(404, '文件不存在。');
       const p = getProfile(file.profile_id);
-      if (!p.published && !(user?.role === 'admin' || (user?.role === 'member' && user.profile_id === p.id))) fail(404, '文件不存在。');
+      if ((!p.published || p.visibility[file.kind] === false) && !(user?.role === 'admin' || (user?.role === 'member' && user.profile_id === p.id))) fail(404, '文件不存在。');
       if (p[file.kind] !== path) fail(404, '文件不存在。');
       const headers = { 'Content-Type': file.mime, 'Content-Security-Policy': "default-src 'none'; sandbox" };
       if (file.kind === 'resume') headers['Content-Disposition'] = 'attachment; filename="resume.pdf"';
@@ -311,7 +321,7 @@ export function createApp(options = {}) {
       if (/^\/assets\/member-\d+-(home|profile)\.webp$/.test(path)) {
         const canonical = path.slice(1).replace('-home.', '-profile.');
         const owner = profiles(db).find(p => p.photo === canonical);
-        if (!owner || (!owner.published && !(user?.role === 'admin' || (user?.role === 'member' && user.profile_id === owner.id)))) fail(404, '资源不存在。');
+        if (!owner || ((!owner.published || owner.visibility.photo === false) && !(user?.role === 'admin' || (user?.role === 'member' && user.profile_id === owner.id)))) fail(404, '资源不存在。');
         return new Response(readFileSync(join(root,path.slice(1))), {headers:{'Content-Type':'image/webp','Cache-Control':'no-store'}});
       }
       const type = mimeTypes[extname(path)];

@@ -58,7 +58,15 @@ export function transaction(db, fn) {
   catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 export function profileRecord(row) {
-  return row ? { ...JSON.parse(row.data), id: row.id, version: row.version } : null;
+  if (!row) return null;
+  const data = JSON.parse(row.data);
+  return { ...data, visibility: Object.fromEntries(optionalFields.map(key => [key, data.visibility?.[key] !== false])), id: row.id, version: row.version };
+}
+export const optionalFields = ['bio', 'achievements', 'website', 'publicEmail', 'photo', 'resume'];
+export function publicProfile(p) {
+  const { education, research, visibility, version, ...visible } = p;
+  for (const key of optionalFields) if (visibility?.[key] === false) visible[key] = '';
+  return visible;
 }
 export function profiles(db) {
   return db.prepare('SELECT * FROM profiles').all().map(profileRecord)

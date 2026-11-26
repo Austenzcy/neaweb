@@ -252,9 +252,85 @@ test('admin can add an unpublished profile and edit association titles; audit ha
   const app=setup(t); addUser(app,'admin','admin',null); const c=client(app); await c.login('admin');
   const created=await c.request('/api/admin/profiles','POST',{name:'新成员'}); assert.equal(created.status,201);
   const p=created.data.profile; assert.equal(p.published,false);
-  const edited=await c.request(`/api/profiles/${p.id}`,'PATCH',{version:1,title:'学术部成员',kind:'member',sortOrder:100}); assert.equal(edited.status,200);
+  const edited=await c.request(`/api/profiles/${p.id}`,'PATCH',{version:1,course:'2026级 · 经济学',interests:'劳动经济学',title:'学术部成员',kind:'member',sortOrder:100}); assert.equal(edited.status,200);
   const log=await c.request('/api/admin/audit'); assert.ok(log.data.entries.some(x=>x.action==='profile.update'));
   assert.ok(!log.text.includes(password)); assert.ok(!log.text.includes(hash));
+});
+
+test('required profile fields and 50-character limits are enforced server-side', async t => {
+  const app=setup(t); addUser(app,'member'); const c=client(app); await c.login('member');
+  for (const key of ['name','course','interests']) {
+    assert.equal((await c.request('/api/profiles/4','PATCH',{version:1,[key]:'  '})).status,400,key);
+  }
+  for (const key of ['bio','achievements']) {
+    assert.equal((await c.request('/api/profiles/4','PATCH',{version:1,[key]:'字'.repeat(51)})).status,400,key);
+  }
+  assert.equal((await c.request('/api/profiles/4','PATCH',{version:1,bio:'字'.repeat(50),achievements:'🎓'.repeat(50)})).status,200);
+  assert.equal((await c.request('/api/profiles/4','PATCH',{version:2,bio:'',achievements:'',website:'',publicEmail:''})).status,200);
+  for (const key of ['education','research']) assert.equal((await c.request('/api/profiles/4','PATCH',{version:3,[key]:'旧字段'})).status,400);
+});
+
+test('each optional field is independently hidden from all public surfaces and kept in the editor', async t => {
+  const app=setup(t); addUser(app,'member'); const c=client(app); await c.login('member'); const guest=client(app);
+  let p=(await c.request('/api/my-profile')).data.profile;
+  const values={bio:'Private biography marker',achievements:'Private prize marker',website:'https://example.com/private-cv',publicEmail:'private@example.com'};
+  p=(await c.request('/api/profiles/4','PATCH',{version:p.version,...values})).data.profile;
+  for (const key of Object.keys(values)) {
+    p=(await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{[key]:false}})).data.profile;
+    assert.equal(p[key],values[key]);
+    assert.ok(!(await guest.request('/profile.html?id=4')).text.includes(values[key]));
+    assert.equal((await guest.request('/api/profiles')).data.profiles.find(x=>x.id===4)[key],'');
+    p=(await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{[key]:true}})).data.profile;
+    assert.ok((await guest.request('/profile.html?id=4')).text.includes(values[key]));
+  }
+  p=(await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{photo:false}})).data.profile;
+  for (const path of ['/','/people.html','/profile.html?id=4']) assert.ok(!(await guest.request(path)).text.includes('assets/member-04-'));
+  assert.equal((await guest.request('/assets/member-04-profile.webp')).status,404);
+  assert.equal((await guest.request('/assets/member-04-home.webp')).status,404);
+  assert.equal((await c.request('/assets/member-04-profile.webp')).status,200);
+  const pdf=Buffer.from('%PDF-1.4\nPrivate resume\n%%EOF').toString('base64');
+  p=(await c.request('/api/profiles/4/upload','POST',{version:p.version,kind:'resume',data:pdf})).data.profile;
+  const resume=p.resume;
+  p=(await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{resume:false}})).data.profile;
+  assert.equal((await guest.request(resume)).status,404); assert.equal((await c.request(resume)).status,200);
+  assert.ok(!(await guest.request('/profile.html?id=4')).text.includes(resume));
+  const publicData=(await guest.request('/api/profiles')).data.profiles.find(x=>x.id===4);
+  assert.equal(publicData.resume,''); assert.ok(!('education' in publicData)); assert.ok(!('research' in publicData));
+  assert.equal((await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{resume:'false'}})).status,400);
+  assert.equal((await c.request('/api/profiles/4','PATCH',{version:p.version,visibility:{name:false}})).status,400);
+});
+
+test('replacement uploads revoke old file URLs and failed replacements preserve the current file', async t => {
+  const app=setup(t); addUser(app,'member'); const c=client(app); await c.login('member'); const guest=client(app);
+  let p=(await c.request('/api/my-profile')).data.profile;
+  for (const kind of ['photo','resume']) {
+    const data=kind==='photo' ? readFileSync(resolve('assets/nea-mark.png')).toString('base64') : Buffer.from('%PDF-1.4\nReplacement test\n%%EOF').toString('base64');
+    p=(await c.request('/api/profiles/4/upload','POST',{version:p.version,kind,data})).data.profile;
+    const old=p[kind]; assert.equal((await guest.request(old)).status,200);
+    assert.equal((await c.request('/api/profiles/4/upload','POST',{version:p.version,kind,data:'aW52YWxpZA=='})).status,400);
+    assert.equal((await guest.request(old)).status,200);
+    p=(await c.request('/api/profiles/4/upload','POST',{version:p.version,kind,data})).data.profile;
+    assert.notEqual(p[kind],old); assert.equal((await guest.request(old)).status,404); assert.equal((await guest.request(p[kind])).status,200);
+  }
+  assert.equal((await guest.request('/assets/member-04-profile.webp')).status,404);
+});
+
+test('portal navigation retains language controls and only three personal fields are required', async t => {
+  const app=setup(t); addUser(app,'admin','admin',4); const c=client(app); await c.login('admin');
+  for (const path of ['/account.html','/admin.html']) {
+    const page=(await c.request(path)).text;
+    const nav=page.match(/<nav class="main-nav"[\s\S]*?<\/nav>/)[0];
+    assert.ok(nav.includes('个人中心')); assert.ok(nav.includes('管理后台')); assert.ok(!page.includes('成员页面'));
+    assert.ok(page.includes('class="language-toggle"')); assert.ok(page.includes('assets/site.js?')); assert.ok(page.includes('assets/portal-i18n.js?'));
+  }
+  const page=(await c.request('/account.html')).text;
+  const form=page.match(/<form [^>]*id="profile-form"[\s\S]*?<\/form>/)[0];
+  assert.equal((form.match(/<input\b[^>]*\brequired\b[^>]*>/g)||[]).length,3);
+  assert.ok(!form.includes('协会职务')); assert.ok(!form.includes('教育经历')); assert.ok(!form.includes('研究与项目'));
+  assert.equal((page.match(/name="show_/g)||[]).length,6);
+  assert.ok(!page.includes('data-remove='));
+  const login=(await client(app).request('/login.html')).text;
+  assert.ok(!login.includes('auth-intro')); assert.ok(login.includes('auth-panel')); assert.ok(login.includes('placeholder="例：linzhiyuan"'));
 });
 
 test('account forms fail closed without JavaScript, never submit passwords through GET', async t => {

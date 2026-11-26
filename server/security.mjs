@@ -44,7 +44,7 @@ export const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c =>
 export function textField(value, label, max, required = false) {
   if (typeof value !== 'string') fail(400, `${label}格式不正确。`);
   const text = value.trim();
-  if (text.length > max || (required && !text)) fail(400, `${label}${required ? '不能为空，且' : ''}最多 ${max} 个字符。`);
+  if (Array.from(text).length > max || (required && !text)) fail(400, `${label}${required ? '不能为空，且' : ''}最多 ${max} 个字符。`);
   return text;
 }
 export function usernameField(value) {
