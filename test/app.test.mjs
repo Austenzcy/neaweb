@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createApp } from '../server/app.mjs';
 import { hashPassword, digest } from '../server/security.mjs';
+import { applyMemberUpdate } from '../scripts/member-update.mjs';
 
 const password = 'Nju-test-only-strong-passphrase!';
 const hash = await hashPassword(password);
@@ -128,7 +129,12 @@ test('administrator binds exactly one profile; cannot bind visitor or take an oc
   assert.equal((await c.request('/api/admin/users','POST',{username:'second',displayName:'第二位',role:'member',profileId:4})).status,409);
   assert.equal((await c.request('/api/admin/users','POST',{username:'visitor',displayName:'访客',role:'visitor',profileId:5})).status,400);
   const created=await c.request('/api/admin/users','POST',{username:'second',displayName:'第二位',role:'member',profileId:5});
-  assert.equal(created.status,201,created.text); assert.ok(created.data.url.includes('/reset.html#token='));
+  assert.equal(created.status,201,created.text); assert.equal(created.data.initialPassword,'123456');
+  const fresh=client(app);
+  assert.equal((await fresh.request('/api/login','POST',{username:'second',password:'123456'})).status,200);
+  assert.equal((await fresh.request('/api/password','POST',{currentPassword:'123456',password:'Updated-initial-passphrase!'})).status,200);
+  assert.equal((await fresh.request('/api/login','POST',{username:'second',password:'123456'})).status,401);
+  assert.equal((await fresh.request('/api/login','POST',{username:'second',password:'Updated-initial-passphrase!'})).status,200);
   const member=client(app); await member.login('member');
   assert.equal((await c.request(`/api/admin/users/${uid}`,'PATCH',{displayName:'member',role:'member',active:false,profileId:4})).status,200);
   assert.equal((await member.request('/api/my-profile')).status,401);
@@ -192,8 +198,8 @@ test('upload rejects scripts and oversize files, prevents IDOR, removes old atta
   const first=await c.request('/api/profiles/4/upload','POST',{version:1,kind:'photo',data:png}); assert.equal(first.status,200,first.text);
   const url=first.data.profile.photo;
   assert.equal((await client(app).request(url)).status,200);
-  assert.equal((await c.request('/api/profiles/4/remove-file','POST',{version:2,kind:'photo'})).status,200);
-  assert.equal((await c.request(url)).status,404);
+  assert.equal((await c.request('/api/profiles/4/remove-file','POST',{version:2,kind:'photo'})).status,400);
+  assert.equal((await c.request(url)).status,200);
 });
 
 test('invalid URLs, malformed IDs and dangerous data do not create executable content', async t => {
@@ -252,7 +258,12 @@ test('admin can add an unpublished profile and edit association titles; audit ha
   const app=setup(t); addUser(app,'admin','admin',null); const c=client(app); await c.login('admin');
   const created=await c.request('/api/admin/profiles','POST',{name:'新成员'}); assert.equal(created.status,201);
   const p=created.data.profile; assert.equal(p.published,false);
-  const edited=await c.request(`/api/profiles/${p.id}`,'PATCH',{version:1,course:'2026级 · 经济学',interests:'劳动经济学',title:'学术部成员',kind:'member',sortOrder:100}); assert.equal(edited.status,200);
+  const fields={course:'2026级 · 经济学',interests:'劳动经济学',title:'学术部成员',kind:'member',sortOrder:100};
+  const missing=await c.request(`/api/profiles/${p.id}`,'PATCH',{version:1,...fields});
+  assert.equal(missing.status,400); assert.match(missing.data.error,/个人照片/);
+  const upload=await c.request(`/api/profiles/${p.id}/upload`,'POST',{version:1,kind:'photo',data:readFileSync(resolve('assets/nea-mark.png')).toString('base64')});
+  assert.equal(upload.status,200);
+  const edited=await c.request(`/api/profiles/${p.id}`,'PATCH',{version:upload.data.profile.version,...fields}); assert.equal(edited.status,200);
   const log=await c.request('/api/admin/audit'); assert.ok(log.data.entries.some(x=>x.action==='profile.update'));
   assert.ok(!log.text.includes(password)); assert.ok(!log.text.includes(hash));
 });
@@ -315,7 +326,7 @@ test('replacement uploads revoke old file URLs and failed replacements preserve 
   assert.equal((await guest.request('/assets/member-04-profile.webp')).status,404);
 });
 
-test('portal navigation retains language controls and only three personal fields are required', async t => {
+test('portal retains language controls, three required text fields and required photo', async t => {
   const app=setup(t); addUser(app,'admin','admin',4); const c=client(app); await c.login('admin');
   for (const path of ['/account.html','/admin.html']) {
     const page=(await c.request(path)).text;
@@ -329,6 +340,10 @@ test('portal navigation retains language controls and only three personal fields
   assert.ok(!form.includes('协会职务')); assert.ok(!form.includes('教育经历')); assert.ok(!form.includes('研究与项目'));
   assert.equal((page.match(/name="show_/g)||[]).length,6);
   assert.ok(!page.includes('data-remove='));
+  assert.ok(page.includes('<span>个人照片</span><span class="required"'));
+  assert.ok(!page.includes('在网站公开展示我的名片与简历'));
+  assert.ok(!page.includes('红色星号为必填项。'));
+  assert.ok(!form.includes('name="published"'));
   const login=(await client(app).request('/login.html')).text;
   assert.ok(!login.includes('auth-intro')); assert.ok(login.includes('auth-panel')); assert.ok(login.includes('placeholder="例：linzhiyuan"'));
 });
@@ -342,4 +357,36 @@ test('account forms fail closed without JavaScript, never submit passwords throu
     for (const form of forms) assert.match(form,/method="post" action="\/api\/form-unavailable"/);
     assert.ok(page.text.includes('账号功能需要启用 JavaScript'));
   }
+});
+
+test('member migration preserves original password, binds admins, fills only missing photos and is repeatable', async t => {
+  const app=setup(t); const originalId=addUser(app,'austen','admin',4);
+  const plan={rename:{from:'austen',to:'251000004',displayName:'张宸奕',profileId:4},admins:[{username:'251000005',displayName:'李奕贤',profileId:5},{username:'231000003',displayName:'刘棣文',profileId:3},{username:'241000002',displayName:'李金泽',profileId:2}],photos:[{id:35,name:'严欣语',photo:'assets/member-35-profile.webp'},{id:4,name:'张宸奕',photo:'assets/member-04-profile.webp'}]};
+  const row=app.db.prepare('SELECT data FROM profiles WHERE id=35').get();
+  const data=JSON.parse(row.data); data.photo=''; data.visibility={bio:false};
+  app.db.prepare('UPDATE profiles SET data=? WHERE id=35').run(JSON.stringify(data));
+  const imported=await applyMemberUpdate(app.db,plan);
+  assert.equal(imported.created.length,3); assert.deepEqual(imported.photosAdded,[35]); assert.deepEqual(imported.photosKept,[4]);
+  const renamed=app.db.prepare('SELECT * FROM users WHERE id=?').get(originalId);
+  assert.equal(renamed.username,'251000004'); assert.equal(renamed.password_hash,hash); assert.equal(renamed.display_name,'张宸奕');
+  assert.equal(app.db.prepare('SELECT id FROM users WHERE username=?').get('austen'),undefined);
+  const c=client(app); await c.login('251000004');
+  for (const admin of plan.admins) {
+    const a=client(app); const login=await a.request('/api/login','POST',{username:admin.username,password:'123456'});
+    assert.equal(login.status,200); assert.equal(login.data.user.role,'admin'); assert.equal(login.data.user.profileId,admin.profileId);
+  }
+  const newAdmin=client(app); await newAdmin.request('/api/login','POST',{username:'251000005',password:'123456'});
+  assert.equal((await newAdmin.request('/api/password','POST',{currentPassword:'123456',password:'Changed-after-first-login!'})).status,200);
+  const repeat=await applyMemberUpdate(app.db,plan); assert.equal(repeat.created.length,0); assert.equal(repeat.photosAdded.length,0);
+  assert.equal((await newAdmin.request('/api/login','POST',{username:'251000005',password:'Changed-after-first-login!'})).status,200);
+  const photo=JSON.parse(app.db.prepare('SELECT data FROM profiles WHERE id=35').get().data);
+  assert.equal(photo.photo,plan.photos[0].photo); assert.equal(photo.visibility.bio,false);
+});
+
+test('member migration rolls back rename and new accounts on conflicting profile identity', async t => {
+  const app=setup(t); const id=addUser(app,'austen','admin',4);
+  const plan={rename:{from:'austen',to:'251000004',displayName:'张宸奕',profileId:4},admins:[{username:'251000005',displayName:'李奕贤',profileId:5},{username:'231000003',displayName:'错误姓名',profileId:3}],photos:[]};
+  await assert.rejects(applyMemberUpdate(app.db,plan),/Profile identity mismatch/);
+  assert.equal(app.db.prepare('SELECT username FROM users WHERE id=?').get(id).username,'austen');
+  assert.equal(app.db.prepare('SELECT count(*) AS n FROM users').get().n,1);
 });

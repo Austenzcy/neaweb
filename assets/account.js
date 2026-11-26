@@ -134,6 +134,7 @@
       session = null; form.reset(); notify('密码已修改，正在返回登录页面。'); location.assign(localized('/login.html'));
     });
     submit('#profile-form', async form => {
+      if (!profile.photo) throw new Error('请先上传个人照片，再保存资料。');
       const body = { visibility: {} };
       for (const field of form.elements) {
         if (!field.name || field.name === 'id') continue;
@@ -197,7 +198,9 @@
       });
       submit('#create-user-form', async form => {
         const result = await api('/api/admin/users','POST',{username:formValue(form,'username'),displayName:formValue(form,'displayName'),role:formValue(form,'role'),profileId:formValue(form,'profileId') ? Number(formValue(form,'profileId')) : null});
-        form.reset(); await refreshAdmin(profile?.id); showToken(result.url);
+        form.reset(); await refreshAdmin(profile?.id);
+        $('#token-result').hidden = true;
+        notify('账号已创建，初始密码为 123456。登录后可在个人中心修改密码。');
       });
       run($('#new-profile'), async () => {
         const name = prompt(t('请输入新成员的姓名')); if (!name?.trim()) return;

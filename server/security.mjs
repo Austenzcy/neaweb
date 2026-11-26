@@ -30,6 +30,12 @@ async function key(password, salt) {
 }
 export async function hashPassword(password) {
   passwordPolicy(password);
+  return encodePassword(password);
+}
+// Only administrator-provisioned accounts receive the agreed initial password.
+// User-selected passwords still pass the normal policy above.
+export const hashInitialPassword = () => encodePassword('123456');
+async function encodePassword(password) {
   const salt = randomBytes(16).toString('hex');
   return `scrypt$${salt}$${(await key(password, salt)).toString('hex')}`;
 }

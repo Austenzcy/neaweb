@@ -1,4 +1,9 @@
 window.NEAPortalDictionary = {
+  '公开此成员资料': 'Publish this member profile',
+  '创建账号（初始密码 123456）': 'Create account (initial password: 123456)',
+  '请先上传个人照片，再保存资料。': 'Upload your profile photo before saving.',
+  '个人照片为必填项，请上传新照片替换。': 'A profile photo is required. Upload a new photo to replace it.',
+  '账号已创建，初始密码为 123456。登录后可在个人中心修改密码。': 'Account created with initial password 123456. You can change it in My profile after logging in.',
   '登录': 'Log in', '个人中心': 'My profile', '管理后台': 'Administration', '管理员后台': 'Administration',
   '退出登录': 'Log out', '管理员': 'Administrator', '普通会员': 'Member', '非协会访问者': 'Visitor',
   '欢迎回来': 'Welcome back', '使用你的协会网站账号登录': 'Log in to your association account',
@@ -17,8 +22,6 @@ window.NEAPortalDictionary = {
   '例：学术部成员': 'e.g. Academic team member', '个人简介': 'Biography', '竞赛成果': 'Competition achievements',
   '个人网站': 'Personal website', '公开联系邮箱': 'Public contact email', '公开展示': 'Show publicly',
   '协会职务': 'Association role', '人员类别': 'Profile type', '展示顺序（数字越小越靠前）': 'Display order (lower numbers first)',
-  '在网站公开展示我的名片与简历': 'Publish my member card and profile',
-  '红色星号为必填项。其他内容均为选填；勾选“公开展示”后才会对访客显示，取消勾选会保留已填写内容。展示设置随“保存资料”生效。': 'Red asterisks mark required fields. Everything else is optional. Check “Show publicly” to display a field; unchecking it keeps your content private. Click “Save profile” to apply visibility settings.',
   '保存资料': 'Save profile', '查看公开页面': 'View public profile', '个人照片': 'Profile photo', '简历附件': 'CV attachment',
   '当前照片': 'Current photo', '选择照片': 'Choose photo', '选择 PDF': 'Choose PDF', '上传照片': 'Upload photo', '上传简历': 'Upload CV',
   'JPG、PNG 或 WebP，最大 2 MB。新照片上传后会替换旧照片。': 'JPG, PNG or WebP, up to 2 MB. Uploading a new photo replaces the previous photo.',

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join, resolve, extname } from 'node:path';
 import { openDatabase, profiles, profileRecord, publicProfile, optionalFields, transaction, audit } from './db.mjs';
-import { HttpError, fail, token, digest, equal, hashPassword, checkPassword, textField, usernameField } from './security.mjs';
+import { HttpError, fail, token, digest, equal, hashPassword, hashInitialPassword, checkPassword, textField, usernameField } from './security.mjs';
 import { renderer } from './render.mjs';
 
 const sessionAge = 12 * 60 * 60 * 1000;
@@ -93,6 +93,7 @@ export function createApp(options = {}) {
     const next = { ...old };
     for (const [key, max] of Object.entries(memberFields)) if (key in body) next[key] = textField(body[key], fieldLabels[key], max, key in requiredFields);
     for (const [key, label] of Object.entries(requiredFields)) textField(next[key], label, memberFields[key], true);
+    if (!next.photo) fail(400, '请先上传个人照片，再保存资料。');
     if ('visibility' in body) {
       if (!body.visibility || typeof body.visibility !== 'object' || Array.isArray(body.visibility)) fail(400, '展示选项格式不正确。');
       allowedKeys(body.visibility, optionalFields);
@@ -126,6 +127,7 @@ export function createApp(options = {}) {
     const p = getProfile(profileId);
     if (body.version !== p.version) fail(409, '资料已更新，请重新载入后再上传。');
     const kind = body.kind;
+    if (remove && kind === 'photo') fail(400, '个人照片为必填项，请上传新照片替换。');
     let uploadId, mime;
     if (!remove) {
       if (typeof body.data !== 'string' || body.data.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.data)) fail(400, '文件数据无效。');
@@ -261,12 +263,17 @@ export function createApp(options = {}) {
         const username = usernameField(body.username), name = textField(body.displayName, '姓名', 60, true);
         if (!roles.includes(body.role)) fail(400, '身份无效。');
         const profileId = body.profileId == null ? null : id(body.profileId);
+        validateBinding(profileId, body.role);
+        if (db.prepare('SELECT id FROM users WHERE username=?').get(username)) fail(409, '该用户名已被使用。');
+        const hash = await hashInitialPassword();
         return transaction(db, () => {
+          requireAdmin(current(request));
           validateBinding(profileId, body.role);
           if (db.prepare('SELECT id FROM users WHERE username=?').get(username)) fail(409, '该用户名已被使用。');
-          const result = db.prepare('INSERT INTO users(username,display_name,role,profile_id,created_at) VALUES(?,?,?,?,?)').run(username, name, body.role, profileId, Date.now());
+          const result = db.prepare('INSERT INTO users(username,display_name,password_hash,role,profile_id,created_at) VALUES(?,?,?,?,?,?)').run(username, name, hash, body.role, profileId, Date.now());
           const userId = Number(result.lastInsertRowid);
-          return json({ url: createReset(userId, user.id, 'account.create') }, 201);
+          audit(db, user.id, 'account.create', userId);
+          return json({ username, initialPassword: '123456' }, 201);
         });
       }
       match = path.match(/^\/api\/admin\/users\/([0-9]+)(?:\/(reset))?$/);

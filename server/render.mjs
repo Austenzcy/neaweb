@@ -8,18 +8,18 @@ export function renderer(root) {
   const source = originals.get('contact');
   function decorate(html, user, current = '') {
     const link = user ? `<a href="account.html" data-dest="account"${current === 'account' ? ' aria-current="page"' : ''}>个人中心</a>${user.role === 'admin' ? `<a href="admin.html" data-dest="admin"${current === 'admin' ? ' aria-current="page"' : ''}>管理后台</a>` : ''}` : '<a href="login.html" data-dest="login">登录</a>';
-    return html.replace('</head>', '<link rel="stylesheet" href="assets/account.css?v=20261126b"></head>')
+    return html.replace('</head>', '<link rel="stylesheet" href="assets/account.css?v=20261126c"></head>')
       .replace('</footer>', '<p class="filing" translate="no"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">苏ICP备2026074433号-2</a></p></footer>')
       .replace(/(<nav class="main-nav"[^>]*>)([\s\S]*?)(<\/nav>)/, `$1$2${link}$3`)
       .replace(/(<nav aria-label="手机导航">)([\s\S]*?)(<\/nav>)/, `$1$2${link}$3`)
-      .replace('<script src="assets/site.js"></script>', '<script src="assets/portal-i18n.js?v=20261126b"></script><script src="assets/site.js?v=20261126b"></script>');
+      .replace('<script src="assets/site.js"></script>', '<script src="assets/portal-i18n.js?v=20261126c"></script><script src="assets/site.js?v=20261126c"></script>');
   }
   function shell(title, content, user, script = true) {
     return decorate(source.replace(/<title>.*?<\/title>/, `<title>${e(title)} · 南京大学经济学协会</title>`)
       .replace('data-initial="contact"', 'data-initial="portal"')
       .replace(/ aria-current="page"/g, '')
       .replace(/<main[\s\S]*?<\/main>/, `<main id="main" class="portal" tabindex="-1"><noscript><p class="notice error">账号功能需要启用 JavaScript。</p></noscript>${content.replace(/<form /g, '<form method="post" action="/api/form-unavailable" ')}</main>`)
-      .replace('<script src="assets/site.js"></script>', '<script src="assets/site.js"></script>' + (script ? '<script src="assets/account.js?v=20261126b" defer></script>' : '')), user, title === '个人中心' ? 'account' : title === '管理员后台' ? 'admin' : '');
+      .replace('<script src="assets/site.js"></script>', '<script src="assets/site.js"></script>' + (script ? '<script src="assets/account.js?v=20261126c" defer></script>' : '')), user, title === '个人中心' ? 'account' : title === '管理员后台' ? 'admin' : '');
   }
   function portrait(p, home = false) {
     let photo = p.photo;
@@ -49,11 +49,10 @@ export function renderer(root) {
       ${optional('个人网站', 'website', '<input id="profile-website" name="website" type="url" maxlength="500" placeholder="例：https://example.com">')}
       ${optional('公开联系邮箱', 'publicEmail', '<input id="profile-publicEmail" name="publicEmail" type="email" maxlength="254" placeholder="例：student@example.com">')}
       ${admin ? field('协会职务', 'title', 80, 'placeholder="例：学术部成员"') + '<label>人员类别<select name="kind"><option value="member">协会成员</option><option value="faculty">指导老师</option></select></label>' + field('展示顺序（数字越小越靠前）', 'sortOrder', 6, 'type="number" min="0" max="999999"') : ''}
-      <label class="check full"><input name="published" type="checkbox">在网站公开展示我的名片与简历</label>
-      <p class="form-note full">红色星号为必填项。其他内容均为选填；勾选“公开展示”后才会对访客显示，取消勾选会保留已填写内容。展示设置随“保存资料”生效。</p>
+      ${admin ? '<label class="check full"><input name="published" type="checkbox">公开此成员资料</label>' : ''}
       <div class="full form-actions"><button class="primary" type="submit">保存资料</button><a id="view-profile" class="secondary" target="_blank" rel="noopener">查看公开页面</a></div>
     </form><div id="upload-section" class="upload-grid" hidden>
-      <form id="photo-form"><div class="field-heading"><h3>个人照片</h3>${visibility('photo')}</div><img id="photo-preview" class="upload-preview" alt="当前照片" hidden><label>选择照片<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required></label><p class="form-note">JPG、PNG 或 WebP，最大 2 MB。新照片上传后会替换旧照片。</p><button class="secondary">上传照片</button></form>
+      <form id="photo-form"><div class="field-heading"><h3><span>个人照片</span><span class="required" aria-hidden="true"> *</span></h3>${visibility('photo')}</div><img id="photo-preview" class="upload-preview" alt="当前照片" hidden><label>选择照片<input type="file" name="file" accept="image/jpeg,image/png,image/webp" required></label><p class="form-note">JPG、PNG 或 WebP，最大 2 MB。新照片上传后会替换旧照片。</p><button class="secondary">上传照片</button></form>
       <form id="resume-form"><div class="field-heading"><h3>简历附件</h3>${visibility('resume')}</div><p id="resume-current" class="form-note">尚未上传附件</p><label>选择 PDF<input type="file" name="file" accept="application/pdf" required></label><p class="form-note">PDF，最大 5 MB。新简历上传后会替换旧简历。</p><button class="secondary">上传简历</button></form>
     </div>`;
   }
@@ -88,7 +87,7 @@ export function renderer(root) {
     },
     admin(user) {
       return shell('管理员后台', `<div class="portal-wrap">${userBar}${heading('ASSOCIATION ADMIN','管理后台','管理账号、会员资格与公开资料。')}${notice}<div class="admin-tabs" role="tablist" aria-label="管理项目"><button role="tab" aria-selected="true" aria-controls="users-panel" data-tab="users-panel">账号与权限</button><button role="tab" aria-selected="false" aria-controls="profiles-panel" data-tab="profiles-panel">成员资料</button><button role="tab" aria-selected="false" aria-controls="audit-panel" data-tab="audit-panel">操作记录</button></div>
-      <section id="users-panel" role="tabpanel"><div class="panel"><div class="section-line"><h2>账号列表</h2><input id="user-search" aria-label="搜索账号" placeholder="搜索姓名或用户名"></div><div class="table-scroll"><table class="admin-table"><thead><tr><th>姓名 / 用户名</th><th>身份</th><th>会员资料</th><th>状态</th><th>操作</th></tr></thead><tbody id="users-body"></tbody></table></div></div><details class="panel"><summary>创建账号并生成激活链接</summary><form id="create-user-form" class="form-grid">${field('用户名','username',32,'required')}${field('姓名','displayName',60,'required')}<label>身份<select name="role"><option value="member">普通会员</option><option value="visitor">非协会访问者</option><option value="admin">管理员</option></select></label><label>绑定成员资料<select name="profileId" id="create-profile-select"></select></label><div class="full"><button class="primary">创建账号</button></div></form></details>
+      <section id="users-panel" role="tabpanel"><div class="panel"><div class="section-line"><h2>账号列表</h2><input id="user-search" aria-label="搜索账号" placeholder="搜索姓名或用户名"></div><div class="table-scroll"><table class="admin-table"><thead><tr><th>姓名 / 用户名</th><th>身份</th><th>会员资料</th><th>状态</th><th>操作</th></tr></thead><tbody id="users-body"></tbody></table></div></div><details class="panel"><summary>创建账号（初始密码 123456）</summary><form id="create-user-form" class="form-grid">${field('用户名','username',32,'required')}${field('姓名','displayName',60,'required')}<label>身份<select name="role"><option value="member">普通会员</option><option value="visitor">非协会访问者</option><option value="admin">管理员</option></select></label><label>绑定成员资料<select name="profileId" id="create-profile-select"></select></label><div class="full"><button class="primary">创建账号</button></div></form></details>
       <section id="user-editor" class="panel" hidden><h2>编辑账号</h2><form id="user-form" class="form-grid"><input name="id" type="hidden">${field('姓名 / 昵称','displayName',60,'required')}<label>身份<select name="role"><option value="member">普通会员</option><option value="visitor">非协会访问者</option><option value="admin">管理员</option></select></label><label>绑定成员资料<select name="profileId" id="edit-profile-select"></select></label><label class="check"><input type="checkbox" name="active">启用账号</label><div class="full"><button class="primary">保存账号设置</button></div></form><p class="form-note">更改权限、绑定资料或停用账号会使该账号的所有登录失效。访问者不能绑定成员资料。</p></section>
       <section id="token-result" class="panel" hidden><h2>一次性账号链接</h2><p>链接 1 小时内有效，只能使用一次。请通过已确认身份的渠道交给对应本人。</p><input id="token-url" readonly aria-label="激活或重置链接"><button id="copy-token" class="secondary">复制链接</button></section></section>
       <section id="profiles-panel" role="tabpanel" hidden><div class="panel"><div class="section-line"><h2>成员资料</h2><button id="new-profile" class="secondary">新增资料</button></div><label>选择成员<select id="profile-picker"></select></label>${editor(true)}</div></section>
