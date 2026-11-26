@@ -1,0 +1,24 @@
+[Unit]
+Description=Nanjing University Economic Association Website
+After=network.target
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/neaweb
+EnvironmentFile=/www/wwwroot/neaweb/.env
+# Replace this path with the absolute path to your installed Node.js 24 binary.
+ExecStart=/usr/local/bin/node /www/wwwroot/neaweb/server/index.mjs
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/www/neaweb-data
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target
