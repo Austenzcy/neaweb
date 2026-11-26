@@ -16,7 +16,8 @@ test ! -e /etc/nginx/conf.d/neaweb-preview.conf || { echo 'Existing nginx config
 test "$(uname -m)" = x86_64
 
 echo '=== Installing runtime from official Node.js distribution ==='
-dnf install -y nginx unzip curl xz
+dnf --disableexcludes=all install -y nginx
+dnf install -y unzip curl xz
 if [ ! -x "$NODE" ]; then
   install -d /opt/neaweb-download
   cd /opt/neaweb-download
@@ -71,7 +72,7 @@ server {
     client_max_body_size 8m;
     location ^~ /.well-known/acme-challenge/ { root /var/www/neaweb-acme; }
     location ^~ /api/ { default_type text/plain; return 503 "Account features await HTTPS activation.\n"; }
-    location ~ ^/(login|account|admin|reset-password)\.html$ { default_type text/plain; return 503 "Account features await HTTPS activation.\n"; }
+    location ~ ^/(login|account|admin|reset|reset-password)\.html$ { default_type text/plain; return 503 "Account features await HTTPS activation.\n"; }
     location / {
         limit_except GET HEAD { deny all; }
         proxy_pass http://127.0.0.1:3000;

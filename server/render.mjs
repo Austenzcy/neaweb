@@ -9,6 +9,7 @@ export function renderer(root) {
   function decorate(html, user) {
     const link = `<a class="account-link" href="${user ? 'account.html' : 'login.html'}">${user ? '个人中心' : '登录'}</a>`;
     return html.replace('</head>', '<link rel="stylesheet" href="assets/account.css"></head>')
+      .replace('</footer>', '<p class="filing" translate="no"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">苏ICP备2026074433号-2</a></p></footer>')
       .replace('<button class="language-toggle"', link + '<button class="language-toggle"');
   }
   function shell(title, content, user, script = true) {
