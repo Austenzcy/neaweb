@@ -87,17 +87,23 @@ echo '=== TLS certificate ==='
 openssl x509 -in "$CERT/fullchain.pem" -noout -issuer -dates -ext subjectAltName
 echo '=== Domain routing and HTTPS verification ==='
 python3 - <<'PY'
-import socket, urllib.request, urllib.error
+import socket, subprocess, urllib.request
 for host in ['njunea.cn','www.njunea.cn']:
     ips=sorted(set(row[4][0] for row in socket.getaddrinfo(host,443,socket.AF_INET)))
     print(host,ips)
     assert ips==['47.116.51.207'], 'DNS still mixed'
 for url in ['http://njunea.cn/','http://www.njunea.cn/','https://www.njunea.cn/','https://njunea.cn/']:
-    with urllib.request.urlopen(url,timeout=20) as r:
-        body=r.read().decode('utf8')
-        assert r.status==200 and r.url=='https://njunea.cn/', (url,r.status,r.url)
-        assert '苏ICP备2026074433号-2' in body
-        print(url,'=>',r.status,r.url)
+    # The server's Python 3.6 urllib does not follow HTTP 308 redirects.
+    # curl validates certificates and follows the canonical HTTPS redirect.
+    result=subprocess.check_output([
+        'curl','--fail','--silent','--show-error','--location','--max-time','20',
+        '--proto','=http,https','--proto-redir','=https',
+        '--write-out','\n%{http_code}\n%{url_effective}',url
+    ],universal_newlines=True)
+    body,status,final_url=result.rsplit('\n',2)
+    assert status=='200' and final_url=='https://njunea.cn/', (url,status,final_url)
+    assert '苏ICP备2026074433号-2' in body
+    print(url,'=>',status,final_url)
 for path in ['/health','/login.html','/people.html','/profile.html?id=4','/api/me']:
     with urllib.request.urlopen('https://njunea.cn'+path,timeout=20) as r:
         assert r.status==200
